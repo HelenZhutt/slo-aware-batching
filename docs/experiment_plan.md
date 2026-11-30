@@ -283,13 +283,17 @@ Integration status and remaining gates:
 
 - Real-engine selection is available with `--engine minitorch --model ...` in
   both drivers; mock mode remains available for tests.
-- The adapter implements `register()`/`execute()` and currently groups unequal
-  input lengths into separate forwards. CPU tiny-model integration is tested;
-  the optimized mixed-batch kernel and GPU correctness/performance remain pending.
+- The adapter implements `register()`/`execute()` with one ragged forward per
+  plan by default; grouped execution remains an explicit comparison mode.
+  Device KV and chunked-prefill attention are implemented. GPU/pretrained
+  correctness and the step-time profile passed on T4 on 2026-11-30; calibration
+  and comparative serving performance remain pending. Evidence is in
+  [gpu_validation.md](gpu_validation.md).
 - Use `--prompts` for actual prompt IDs; omitted prompts use explicitly labeled
   synthetic length replay. Real timing defaults to wall clock, including
   scheduling/host work, after loading and warmup.
-- Add `adaptive` to benchmark scheduler choices and plotting labels.
+- The adaptive scheduler is available as `slo` in both drivers and plots, with
+  component ablations and mean/token TPOT deadline targets.
 - Validate synchronized timing on the actual CUDA backend.
 - Run correctness gates before calibration.
 - Run calibration and freeze SLO/rate/budget values in a committed config.

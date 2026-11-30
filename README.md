@@ -101,8 +101,10 @@ Every iteration it:
    fastest possible remaining prefill), least first, with requests that can no
    longer meet their deadline last;
 4. rejects waiting requests whose TTFT deadline is out of reach even if they
-   started now with the whole budget (a lower bound, so they could not have
-   met their SLO). Only waiting requests are rejected; they hold no KV slot.
+   started now with the whole budget. This is a lower bound when the fitted
+   timing model is exact; on real hardware, rejection is a prediction-based
+   heuristic that needs calibration and the no-rejection ablation. Only waiting
+   requests are rejected; they hold no KV slot.
 
 `--slo-tpot-target mean` protects the per-request mean TPOT SLO (a request
 ahead of schedule can absorb one long step); `token` protects every
@@ -172,6 +174,13 @@ python sim.py --engine minitorch --model gpt2 --backend cuda --attention cuda \
 A benchmark process loads the model once and gives each run a fresh KV cache
 and warmup.
 See [integration status and midterm handoff](docs/midterm_progress.md).
+
+For the complete compile → GPU tests (zero skips) → baseline correctness →
+step-time profile workflow, see [AWS GPU validation](docs/gpu_validation.md).
+
+```bash
+python -m experiments.gpu_validate --output-dir benchmark-results/gpu-check-01
+```
 
 ## Key interface assumptions
 
