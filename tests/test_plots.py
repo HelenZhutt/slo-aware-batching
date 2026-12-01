@@ -77,6 +77,43 @@ class PlotTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_summary(summary)
 
+    def test_uses_normalized_load_and_labels_slo_ablations(self):
+        with TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary.csv"
+            fields = [
+                "scheduler", "arrival_rate", "normalized_load", "seed", "token_budget",
+                "model_name", "slo_order", "slo_reject", "slo_adaptive_budget", *METRICS,
+            ]
+            with summary.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=fields)
+                writer.writeheader()
+                base = {metric: 1 for metric in METRICS}
+                writer.writerow({
+                    **base, "scheduler": "slo", "arrival_rate": 4,
+                    "normalized_load": .5, "seed": 0, "token_budget": "",
+                    "model_name": "gpt2", "slo_order": "fcfs",
+                    "slo_reject": "False", "slo_adaptive_budget": "False",
+                })
+            rows = load_summary(summary)
+        point = aggregate_by_arrival_rate(rows, "goodput")[0]
+        self.assertEqual(.5, point.x)
+        self.assertEqual("SLO-aware (fixed budget, FCFS, no rejection)", point.series)
+
+    def test_rejects_cross_model_aggregation(self):
+        with TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary.csv"
+            self.write_summary(summary)
+            with summary.open(encoding="utf-8") as stream:
+                rows = list(csv.DictReader(stream))
+            fields = [*rows[0], "model_name"]
+            with summary.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=fields)
+                writer.writeheader()
+                for index, row in enumerate(rows):
+                    writer.writerow({**row, "model_name": "gpt2" if index == 0 else "gpt2-medium"})
+            with self.assertRaisesRegex(ValueError, "multiple models"):
+                generate_plots(summary, Path(directory) / "figures")
+
     @unittest.skipUnless(
         importlib.util.find_spec("matplotlib"), "matplotlib is an optional dependency"
     )

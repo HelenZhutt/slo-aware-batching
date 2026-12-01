@@ -81,6 +81,11 @@ class BenchmarkTests(unittest.TestCase):
             BenchmarkConfig("sarathi", 1, 0, 1)
         with self.assertRaises(ValueError):
             BenchmarkConfig("orca", 1, 0, 1, token_budget=4)
+        with self.assertRaisesRegex(ValueError, "automatically supplies prompts"):
+            BenchmarkConfig(
+                "orca", 1, 0, 1, source="sharegpt", dataset="data.json",
+                prompt_file="prompts.json",
+            )
 
     def test_engine_and_prompt_contents_change_run_identity(self):
         mock = BenchmarkConfig("orca", 1, 0, 1)

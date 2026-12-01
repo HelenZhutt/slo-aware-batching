@@ -1,0 +1,18 @@
+{
+  "model_name": "gpt2-medium",
+  "dataset_sha256": "35f0e213ce091ed9b9af2a1f0755e9d39f9ccec34ab281cd4ca60d70f6479ba4",
+  "calibration_seed": 99,
+  "unloaded_p99_ttft": 1.9845885049194165,
+  "unloaded_p99_token_tpot": 1.600045021020087,
+  "primary_slo_multiplier": 2.0,
+  "ttft_slo": 3.969177009838833,
+  "tpot_slo": 3.200090042040174,
+  "capacity_rps": 0.007647751725815096,
+  "capacity_source": {
+    "scheduler": "sarathi",
+    "arrival_rate": 1.0
+  },
+  "sarathi_budget": 128,
+  "sarathi_budget_goodput": 0.005160185874870161,
+  "sarathi_budget_p99_tpot": 1.7690972559994407
+}

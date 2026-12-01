@@ -59,7 +59,9 @@ python3 workload.py sharegpt --dataset ShareGPT_V3_unfiltered_cleaned_split.json
 Run `python3 workload.py synthetic --help` or
 `python3 workload.py sharegpt --help` for length, SLO, and burst parameters.
 The generator rejects samples whose prompt plus output exceeds the configured
-model context limit (1024 tokens by default).
+model context limit (1024 tokens by default). ShareGPT generation also writes
+`trace.prompts.json`, containing the exact GPT-2 prompt token IDs for real-engine
+replay; override the path with `--prompts-output`.
 
 Run a benchmark matrix with:
 
@@ -101,10 +103,8 @@ Every iteration it:
    fastest possible remaining prefill), least first, with requests that can no
    longer meet their deadline last;
 4. rejects waiting requests whose TTFT deadline is out of reach even if they
-   started now with the whole budget. This is a lower bound when the fitted
-   timing model is exact; on real hardware, rejection is a prediction-based
-   heuristic that needs calibration and the no-rejection ablation. Only waiting
-   requests are rejected; they hold no KV slot.
+   started now with the whole budget (a lower bound, so they could not have
+   met their SLO). Only waiting requests are rejected; they hold no KV slot.
 
 `--slo-tpot-target mean` protects the per-request mean TPOT SLO (a request
 ahead of schedule can absorb one long step); `token` protects every
@@ -175,12 +175,43 @@ A benchmark process loads the model once and gives each run a fresh KV cache
 and warmup.
 See [integration status and midterm handoff](docs/midterm_progress.md).
 
-For the complete compile → GPU tests (zero skips) → baseline correctness →
-step-time profile workflow, see [AWS GPU validation](docs/gpu_validation.md).
+For the complete compile, zero-skip GPU correctness, baseline validation, and
+step-time profiling workflow, see [GPU validation](docs/gpu_validation.md):
 
 ```bash
 python -m experiments.gpu_validate --output-dir benchmark-results/gpu-check-01
 ```
+
+## Calibrated final experiments
+
+Calibration uses seed 99 only. After producing unloaded-latency, saturation,
+and Sarathi budget-sweep summaries on the target GPU, freeze the selected
+values with:
+
+```bash
+python calibrate.py \
+  --unloaded-summary calibration/unloaded/summary.csv \
+  --capacity-summary calibration/capacity/summary.csv \
+  --budget-summary calibration/budget/summary.csv \
+  --output calibration/gpt2.json
+```
+
+Then run the fixed matrices. One invocation covers one model (72 main runs);
+repeat for `gpt2-medium` to obtain the proposal's 144 main runs:
+
+```bash
+python experiment_suite.py all \
+  --dataset data/ShareGPT.json \
+  --calibration calibration/gpt2.json \
+  --model gpt2 \
+  --output-dir benchmark-results/final
+```
+
+Use `--dry-run` to audit counts and destinations without loading a model. The
+suite includes main Poisson, bursty stress, fixed-budget, SLO-tightness, and
+adaptive-policy component ablations. Every ShareGPT run archives its exact
+prompt IDs and dataset SHA-256; results also record normalized offered load,
+Git revision/dirty state, runtime packages, model weights, and hardware.
 
 ## Key interface assumptions
 

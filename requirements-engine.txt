@@ -3,3 +3,4 @@
 # Weight loading and the HuggingFace reference test only.
 torch
 transformers
+tiktoken

@@ -6,7 +6,9 @@ import unittest
 
 from workload import (
     extract_sharegpt_lengths,
+    extract_sharegpt_token_pairs,
     generate_arrival_times,
+    generate_sharegpt_workload,
     generate_sharegpt_trace,
     generate_synthetic_trace,
     write_trace,
@@ -105,6 +107,10 @@ class WorkloadTests(unittest.TestCase):
             [(2, 1), (1, 2)],
             extract_sharegpt_lengths(records, lambda text: len(text.split())),
         )
+        self.assertEqual(
+            [([3, 3], [5]), ([4], [4, 3])],
+            extract_sharegpt_token_pairs(records, lambda text: [len(word) for word in text.split()]),
+        )
 
     def test_sharegpt_sampling_and_json_output(self):
         dataset = [
@@ -155,6 +161,24 @@ class WorkloadTests(unittest.TestCase):
             {(2, 1)},
             {(row["prompt_len"], row["output_len"]) for row in filtered},
         )
+
+    def test_sharegpt_workload_returns_matching_prompt_ids(self):
+        dataset = [{
+            "conversations": [
+                {"from": "human", "value": "aa b"},
+                {"from": "gpt", "value": "ccc d"},
+            ]
+        }]
+        with TemporaryDirectory() as directory:
+            dataset_path = Path(directory) / "sharegpt.json"
+            dataset_path.write_text(json.dumps(dataset), encoding="utf-8")
+            rows, prompts = generate_sharegpt_workload(
+                dataset_path, count=3, arrival_rate=2, seed=9,
+                tokenize=lambda text: [len(word) for word in text.split()],
+            )
+        self.assertEqual({"request-000000", "request-000001", "request-000002"}, set(prompts))
+        self.assertTrue(all(tokens == [2, 1] for tokens in prompts.values()))
+        self.assertTrue(all(row["prompt_len"] == len(prompts[str(row["id"])]) for row in rows))
 
 
 if __name__ == "__main__":

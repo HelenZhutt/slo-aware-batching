@@ -21,7 +21,13 @@ from interfaces import Request, Scheduler
 from metrics import compute_metrics, compute_request_metrics
 from scheduler import FixedBudget, OrcaScheduler, SarathiScheduler, SloAwareScheduler, StaticScheduler
 from sim import add_slo_arguments, run_simulation
-from workload import generate_sharegpt_trace, generate_synthetic_trace, write_trace
+from workload import (
+    PromptMap,
+    generate_sharegpt_workload,
+    generate_synthetic_trace,
+    write_prompts,
+    write_trace,
+)
 
 
 BENCHMARK_SCHEMA_VERSION = 3
@@ -92,6 +98,7 @@ class BenchmarkConfig:
     slo_tpot_target: str = "mean"
     slo_reject: bool = True
     slo_adaptive_budget: bool = True
+    capacity_rps: float | None = None
 
     def __post_init__(self) -> None:
         self.engine_config  # Validate engine options without importing MiniTorch.
@@ -111,6 +118,12 @@ class BenchmarkConfig:
             raise ValueError("source must be synthetic or sharegpt")
         if self.source == "sharegpt" and self.dataset is None:
             raise ValueError("ShareGPT source requires a dataset")
+        if self.source == "sharegpt" and self.prompt_file is not None:
+            raise ValueError("ShareGPT automatically supplies prompts; do not also set prompt_file")
+        if self.capacity_rps is not None and (
+            not math.isfinite(self.capacity_rps) or self.capacity_rps <= 0
+        ):
+            raise ValueError("capacity_rps must be finite and positive")
 
     @property
     def engine_config(self) -> EngineConfig:
@@ -154,7 +167,9 @@ def build_matrix(
     return configs
 
 
-def _generate_rows(config: BenchmarkConfig) -> list[dict[str, Any]]:
+def _generate_workload(
+    config: BenchmarkConfig,
+) -> tuple[list[dict[str, Any]], PromptMap | None]:
     common = dict(
         count=config.num_requests,
         arrival_rate=config.arrival_rate,
@@ -168,7 +183,7 @@ def _generate_rows(config: BenchmarkConfig) -> list[dict[str, Any]]:
         burst_period=config.burst_period,
     )
     if config.source == "sharegpt":
-        return generate_sharegpt_trace(config.dataset, **common)
+        return generate_sharegpt_workload(config.dataset, **common)
     return generate_synthetic_trace(
         **common,
         prompt_median=config.prompt_median,
@@ -179,7 +194,7 @@ def _generate_rows(config: BenchmarkConfig) -> list[dict[str, Any]]:
         output_sigma=config.output_sigma,
         output_min=config.output_min,
         output_max=config.output_max,
-    )
+    ), None
 
 
 def _make_scheduler(config: BenchmarkConfig) -> Scheduler:
@@ -199,7 +214,7 @@ def _make_scheduler(config: BenchmarkConfig) -> Scheduler:
 
 
 def _summary(config: BenchmarkConfig, metrics: dict[str, Any], result: Any) -> dict[str, Any]:
-    return {
+    summary = {
         "run_id": config.run_id,
         "schema_version": BENCHMARK_SCHEMA_VERSION,
         **asdict(config),
@@ -208,6 +223,17 @@ def _summary(config: BenchmarkConfig, metrics: dict[str, Any], result: Any) -> d
         "deferred_requests": result.deferred_requests,
         "deferred_decisions": result.deferred_decisions,
     }
+    summary["normalized_load"] = (
+        config.arrival_rate / config.capacity_rps
+        if config.capacity_rps is not None else None
+    )
+    if config.dataset is not None:
+        path = Path(config.dataset)
+        stat = path.stat()
+        summary["dataset_sha256"] = _file_digest(
+            str(path.resolve()), stat.st_mtime_ns, stat.st_size
+        )
+    return summary
 
 
 def run_one(config: BenchmarkConfig, output_dir: str | Path, resume: bool = True) -> dict[str, Any]:
@@ -222,12 +248,18 @@ def run_one(config: BenchmarkConfig, output_dir: str | Path, resume: bool = True
         return saved
 
     run_dir.mkdir(parents=True, exist_ok=True)
-    rows = _generate_rows(config)
+    rows, workload_prompts = _generate_workload(config)
     requests = [Request(**row) for row in rows]
     scheduler = _make_scheduler(config)
-    engine = create_engine(config.engine_config, config.max_slots, config.engine_a, config.engine_b)
+    engine_prompts = workload_prompts if config.engine == "minitorch" else None
+    engine = create_engine(
+        config.engine_config, config.max_slots, config.engine_a, config.engine_b,
+        prompts=engine_prompts,
+    )
 
     write_trace(rows, run_dir / "trace.json")
+    if workload_prompts is not None:
+        write_prompts(workload_prompts, run_dir / "prompts.json")
     (run_dir / "config.json").write_text(
         json.dumps(asdict(config), indent=2) + "\n", encoding="utf-8"
     )
@@ -340,6 +372,10 @@ def main() -> None:
     parser.add_argument("--burst-factor", type=_positive_float, default=5.0)
     parser.add_argument("--burst-fraction", type=float, default=0.1)
     parser.add_argument("--burst-period", type=_positive_float, default=10.0)
+    parser.add_argument(
+        "--capacity-rps", type=_positive_float,
+        help="calibrated model capacity; stores arrival-rate/capacity as normalized load",
+    )
     add_slo_arguments(parser)
     parser.add_argument("--output-dir", type=Path, default=Path("benchmark-results"))
     parser.add_argument("--no-resume", action="store_true",
@@ -374,6 +410,7 @@ def main() -> None:
         burst_factor=args.burst_factor,
         burst_fraction=args.burst_fraction,
         burst_period=args.burst_period,
+        capacity_rps=args.capacity_rps,
         **{name: getattr(args, name) for name in EngineConfig.__dataclass_fields__},
         clock_mode=args.clock_mode,
         slo_max_budget=args.slo_max_budget,
