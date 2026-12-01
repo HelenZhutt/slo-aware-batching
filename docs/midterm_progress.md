@@ -39,14 +39,21 @@ execution without arrival waits, but excludes scheduler overhead from latency.
 
 | Owner | Next work |
 |---|---|
-| Scheduler | Review integrated baselines; implement Stage 4 after baseline measurements. |
-| Engine | Validate the CUDA path; write the chunked-prefill attention kernel so the padded attention product and the host-resident KV copies move onto the device. |
+| Scheduler | Stage 4 and ablations are implemented; real-engine correctness and the step-time profile passed on T4. Freeze policy settings only after seed-99 calibration. |
+| Engine | Device KV and CUDA attention passed the GPU/pretrained gates. Nsight identifies generic operator copies/allocations and host array conversions as remaining performance costs. |
 | Workload/benchmark | Supply actual ShareGPT prompt token IDs through `--prompts`; calibrate rates/SLOs/budgets on the target GPU; run the experiment matrix and plots. |
 | Everyone | Review interface assumptions, correctness evidence, and midterm claims. |
 
 The current ShareGPT generator exports lengths. Without a prompt sidecar, real
 execution is explicitly labeled `synthetic_length_replay`, even for ShareGPT
 length distributions. All systems use fixed output lengths with EOS ignored.
+
+The one-invocation compile/test/baseline/profile procedure is in
+[GPU validation and scheduler handoff](gpu_validation.md). The report below
+describes the midterm snapshot; the remaining-work table above reflects current code.
+The 2026-11-30 AWS run passed 62 strict checks with zero skips, all 11
+real-engine scheduler gates, and a 350-sample step-time profile. Detailed
+measurements and the separate overhead trace are in the linked handoff.
 
 ## Midterm report material
 

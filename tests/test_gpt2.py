@@ -1,5 +1,6 @@
 """GPT-2 model correctness: shapes, determinism, and HuggingFace logit match."""
 
+import os
 import unittest
 
 import numpy as np
@@ -8,7 +9,12 @@ from minitorch import FastOps, TensorBackend
 from model import (GPT2, GPT2Config, KVCache, generate_greedy_cached, generate_greedy_no_cache,
                    hf_state_dict, load_hf_weights)
 
-BACKEND = TensorBackend(FastOps)
+# Opt in on a GPU host; importing the default CPU suite needs no CUDA runtime.
+if os.environ.get("MINITORCH_TEST_BACKEND", "cpu") == "cuda":
+    from minitorch.cuda_kernel_ops import CudaKernelOps
+    BACKEND = TensorBackend(CudaKernelOps)
+else:
+    BACKEND = TensorBackend(FastOps)
 PROMPT = "The quick brown fox jumps over the lazy dog because"
 
 
@@ -19,7 +25,9 @@ def _reference_or_none():
         from transformers import GPT2LMHeadModel, GPT2TokenizerFast
         tok = GPT2TokenizerFast.from_pretrained("gpt2")
         hf = GPT2LMHeadModel.from_pretrained("gpt2", torch_dtype=torch.float32).eval()
-    except Exception:  # missing dependency or no cached weights
+    except Exception as error:  # missing dependency or no cached weights
+        if os.environ.get("MINITORCH_TEST_BACKEND") == "cuda":
+            raise RuntimeError("GPU validation requires the HuggingFace GPT-2 reference") from error
         return None
     return torch, tok, hf
 
