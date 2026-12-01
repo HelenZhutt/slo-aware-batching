@@ -28,14 +28,31 @@ class SummaryRow:
     seed: int
     token_budget: int | None
     values: dict[str, float | None]
+    model_name: str | None = None
+    normalized_load: float | None = None
+    slo_order: str = "slack"
+    slo_reject: bool = True
+    slo_adaptive_budget: bool = True
 
     @property
     def series(self) -> str:
         if self.scheduler == "sarathi" and self.token_budget is not None:
             return f"Sarathi (B={self.token_budget})"
         if self.scheduler == "slo":
-            return "SLO-aware"
+            variants = []
+            if not self.slo_adaptive_budget:
+                variants.append("fixed budget")
+            if self.slo_order == "fcfs":
+                variants.append("FCFS")
+            if not self.slo_reject:
+                variants.append("no rejection")
+            suffix = f" ({', '.join(variants)})" if variants else ""
+            return f"SLO-aware{suffix}"
         return self.scheduler.capitalize()
+
+    @property
+    def offered_load(self) -> float:
+        return self.normalized_load if self.normalized_load is not None else self.arrival_rate
 
 
 @dataclass(frozen=True)
@@ -79,6 +96,7 @@ def load_summary(path: str | Path) -> list[SummaryRow]:
                 )
                 for metric in METRICS
             }
+            normalized_text = (row.get("normalized_load") or "").strip()
             rows.append(SummaryRow(
                 scheduler=scheduler,
                 arrival_rate=_finite_float(
@@ -87,6 +105,16 @@ def load_summary(path: str | Path) -> list[SummaryRow]:
                 seed=int(row["seed"]),
                 token_budget=token_budget,
                 values=values,
+                model_name=(row.get("model_name") or "").strip() or None,
+                normalized_load=(
+                    _finite_float(normalized_text, "normalized_load", row_number)
+                    if normalized_text else None
+                ),
+                slo_order=(row.get("slo_order") or "slack").strip(),
+                slo_reject=(row.get("slo_reject") or "True").strip().lower() == "true",
+                slo_adaptive_budget=(
+                    (row.get("slo_adaptive_budget") or "True").strip().lower() == "true"
+                ),
             ))
     if not rows:
         raise ValueError("summary contains no benchmark rows")
@@ -117,7 +145,7 @@ def _aggregate(
 def aggregate_by_arrival_rate(
     rows: Iterable[SummaryRow], metric: str
 ) -> list[AggregatePoint]:
-    return _aggregate(rows, metric, lambda row: row.arrival_rate, lambda row: row.series)
+    return _aggregate(rows, metric, lambda row: row.offered_load, lambda row: row.series)
 
 
 def aggregate_budget_ablation(
@@ -142,7 +170,7 @@ def _series_sort_key(series: str) -> tuple[int, float | str]:
         return (1, 0)
     if series.startswith("Sarathi (B="):
         return (2, float(series.removeprefix("Sarathi (B=").removesuffix(")")))
-    if series == "SLO-aware":
+    if series.startswith("SLO-aware"):
         return (3, 0)
     if series.startswith("Arrival rate "):
         return (4, float(series.removeprefix("Arrival rate ")))
@@ -184,10 +212,11 @@ def _save_rate_plot(
     points: list[AggregatePoint],
     metric: str,
     output: Path,
+    normalized: bool = False,
 ) -> None:
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
     _draw_series(ax, points)
-    ax.set_xlabel("Arrival rate (requests/s)")
+    ax.set_xlabel("Normalized offered load" if normalized else "Arrival rate (requests/s)")
     ax.set_ylabel(METRICS[metric])
     ax.set_ylim(bottom=0)
     if metric == "slo_attainment_rate":
@@ -250,6 +279,13 @@ def generate_plots(
     if image_format not in {"png", "pdf", "svg"}:
         raise ValueError("image_format must be png, pdf, or svg")
     rows = load_summary(summary_path)
+    models = {row.model_name for row in rows if row.model_name is not None}
+    if len(models) > 1:
+        raise ValueError("summary contains multiple models; generate one figure set per model")
+    load_modes = {row.normalized_load is not None for row in rows}
+    if len(load_modes) > 1:
+        raise ValueError("summary mixes normalized and absolute offered loads")
+    normalized = True in load_modes
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     plt = _pyplot()
@@ -269,7 +305,7 @@ def generate_plots(
         if not points:
             continue
         output = output_dir / f"{chart}.{image_format}"
-        _save_rate_plot(plt, points, metric, output)
+        _save_rate_plot(plt, points, metric, output, normalized=normalized)
         outputs.append(output)
         aggregates.extend((chart, point) for point in points)
 

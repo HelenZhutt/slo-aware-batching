@@ -13,6 +13,7 @@ from interfaces import Request
 
 
 TraceRow = dict[str, str | int | float | None]
+PromptMap = dict[str, list[int]]
 
 
 def _positive_int(value: str) -> int:
@@ -167,10 +168,8 @@ def generate_synthetic_trace(
     return _trace_rows(lengths, arrivals, ttft_slo, tpot_slo)
 
 
-def extract_sharegpt_lengths(
-    records: Iterable[object], count_tokens: Callable[[str], int]
-) -> list[tuple[int, int]]:
-    """Extract the first adjacent user/assistant pair from each conversation."""
+def _sharegpt_text_pairs(records: Iterable[object]) -> list[tuple[str, str]]:
+    """Extract the first adjacent user/assistant text pair per conversation."""
     pairs = []
     for record in records:
         if not isinstance(record, dict):
@@ -193,14 +192,36 @@ def extract_sharegpt_lengths(
                 and prompt
                 and output
             ):
-                prompt_len, output_len = count_tokens(prompt), count_tokens(output)
-                if prompt_len > 0 and output_len > 0:
-                    pairs.append((prompt_len, output_len))
+                pairs.append((prompt, output))
                 break
     return pairs
 
 
-def _gpt2_token_counter() -> Callable[[str], int]:
+def extract_sharegpt_lengths(
+    records: Iterable[object], count_tokens: Callable[[str], int]
+) -> list[tuple[int, int]]:
+    """Extract token lengths for the first user/assistant pair."""
+    pairs = []
+    for prompt, output in _sharegpt_text_pairs(records):
+        prompt_len, output_len = count_tokens(prompt), count_tokens(output)
+        if prompt_len > 0 and output_len > 0:
+            pairs.append((prompt_len, output_len))
+    return pairs
+
+
+def extract_sharegpt_token_pairs(
+    records: Iterable[object], tokenize: Callable[[str], list[int]]
+) -> list[tuple[list[int], list[int]]]:
+    """Extract actual token IDs, not only lengths, for real-engine replay."""
+    pairs = []
+    for prompt, output in _sharegpt_text_pairs(records):
+        prompt_tokens, output_tokens = tokenize(prompt), tokenize(output)
+        if prompt_tokens and output_tokens:
+            pairs.append((prompt_tokens, output_tokens))
+    return pairs
+
+
+def _gpt2_tokenizer() -> Callable[[str], list[int]]:
     try:
         import tiktoken
     except ImportError as error:
@@ -209,7 +230,53 @@ def _gpt2_token_counter() -> Callable[[str], int]:
             "'python3 -m pip install tiktoken'"
         ) from error
     encoding = tiktoken.get_encoding("gpt2")
-    return lambda text: len(encoding.encode(text, disallowed_special=()))
+    return lambda text: encoding.encode(text, disallowed_special=())
+
+
+def _gpt2_token_counter() -> Callable[[str], int]:
+    tokenize = _gpt2_tokenizer()
+    return lambda text: len(tokenize(text))
+
+
+def generate_sharegpt_workload(
+    dataset_path: str | Path,
+    count: int,
+    arrival_rate: float,
+    seed: int,
+    arrival_mode: str = "poisson",
+    ttft_slo: float | None = None,
+    tpot_slo: float | None = None,
+    burst_factor: float = 5.0,
+    burst_fraction: float = 0.1,
+    burst_period: float = 10.0,
+    max_total_tokens: int = 1024,
+    tokenize: Callable[[str], list[int]] | None = None,
+) -> tuple[list[TraceRow], PromptMap]:
+    """Sample a ShareGPT trace and the exact GPT-2 prompt IDs it describes."""
+    path = Path(dataset_path)
+    records = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(records, list):
+        raise ValueError("ShareGPT dataset must be a JSON array")
+    if type(max_total_tokens) is not int or max_total_tokens < 2:
+        raise ValueError("max_total_tokens must be an integer of at least 2")
+    pairs = [
+        pair
+        for pair in extract_sharegpt_token_pairs(records, tokenize or _gpt2_tokenizer())
+        if len(pair[0]) + len(pair[1]) <= max_total_tokens
+    ]
+    if not pairs:
+        raise ValueError("ShareGPT dataset contains no valid user/assistant pairs")
+
+    rng = random.Random(seed)
+    rng.shuffle(pairs)
+    sampled = [pairs[index % len(pairs)] for index in range(count)]
+    arrivals = generate_arrival_times(
+        count, arrival_rate, rng, arrival_mode, burst_factor, burst_fraction, burst_period
+    )
+    lengths = [(len(prompt), len(output)) for prompt, output in sampled]
+    rows = _trace_rows(lengths, arrivals, ttft_slo, tpot_slo)
+    prompts = {str(row["id"]): list(prompt) for row, (prompt, _) in zip(rows, sampled)}
+    return rows, prompts
 
 
 def generate_sharegpt_trace(
@@ -226,6 +293,13 @@ def generate_sharegpt_trace(
     max_total_tokens: int = 1024,
     count_tokens: Callable[[str], int] | None = None,
 ) -> list[TraceRow]:
+    if count_tokens is None:
+        rows, _ = generate_sharegpt_workload(
+            dataset_path, count, arrival_rate, seed, arrival_mode, ttft_slo, tpot_slo,
+            burst_factor, burst_fraction, burst_period, max_total_tokens
+        )
+        return rows
+
     path = Path(dataset_path)
     records = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(records, list):
@@ -251,6 +325,10 @@ def generate_sharegpt_trace(
 
 def write_trace(rows: list[TraceRow], output: str | Path) -> None:
     Path(output).write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+
+
+def write_prompts(prompts: PromptMap, output: str | Path) -> None:
+    Path(output).write_text(json.dumps(prompts, indent=2) + "\n", encoding="utf-8")
 
 
 def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
@@ -286,6 +364,10 @@ def main() -> None:
     sharegpt = subparsers.add_parser("sharegpt", help="sample lengths from ShareGPT JSON")
     _add_common_arguments(sharegpt)
     sharegpt.add_argument("--dataset", type=Path, required=True)
+    sharegpt.add_argument(
+        "--prompts-output", type=Path,
+        help="GPT-2 prompt-ID mapping (default: <output stem>.prompts.json)",
+    )
     args = parser.parse_args()
 
     common = dict(
@@ -313,7 +395,12 @@ def main() -> None:
             output_max=args.output_max,
         )
     else:
-        rows = generate_sharegpt_trace(args.dataset, **common)
+        rows, prompts = generate_sharegpt_workload(args.dataset, **common)
+        prompts_output = args.prompts_output or args.output.with_name(
+            f"{args.output.stem}.prompts.json"
+        )
+        write_prompts(prompts, prompts_output)
+        print(f"Wrote {len(prompts)} tokenized prompts to {prompts_output}")
     write_trace(rows, args.output)
     print(f"Wrote {len(rows)} requests to {args.output}")
 

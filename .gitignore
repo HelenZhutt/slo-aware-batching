@@ -1,9 +1,13 @@
 __pycache__/
 *.py[cod]
+.DS_Store
 events.jsonl
 events.engine.json
 benchmark-results/
 figures/
+calibration/**/runs/
+calibration/**/*.jsonl
+calibration/**/*.log
 .venv/
 minitorch/cuda_kernels/
 *.so

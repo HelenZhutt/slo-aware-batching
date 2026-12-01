@@ -9,7 +9,8 @@ from importlib.metadata import PackageNotFoundError, version
 import json
 from pathlib import Path
 import platform
-from typing import Any, Callable
+import subprocess
+from typing import Any, Callable, Mapping, Sequence
 
 from interfaces import Engine
 from .mock_engine import MockEngine
@@ -72,8 +73,24 @@ def runtime_metadata() -> dict[str, object]:
             packages[name] = version(name)
         except PackageNotFoundError:
             pass
-    return {"python": platform.python_version(), "platform": platform.platform(),
-            "machine": platform.machine(), "host": platform.node(), "packages": packages}
+    metadata: dict[str, object] = {
+        "python": platform.python_version(), "platform": platform.platform(),
+        "machine": platform.machine(), "host": platform.node(), "packages": packages,
+    }
+    root = Path(__file__).resolve().parent.parent
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=root, check=True,
+            capture_output=True, text=True,
+        ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"], cwd=root,
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        metadata.update(git_commit=commit, git_dirty=bool(dirty))
+    except (OSError, subprocess.CalledProcessError):
+        metadata.update(git_commit=None, git_dirty=None)
+    return metadata
 
 
 @lru_cache(maxsize=1)
@@ -126,14 +143,16 @@ def _load_model(model_name: str, backend_name: str, model_seed: int) -> tuple[An
 
 
 def create_engine(config: EngineConfig, max_slots: int, a: float = 0.01,
-                  b: float = 0.001) -> Engine:
+                  b: float = 0.001,
+                  prompts: Mapping[str, Sequence[int]] | None = None) -> Engine:
     if config.engine == "mock":
         return MockEngine(max_slots, a, b)
     # Keep all model dependencies optional for scheduler/mock-only users.
     model, metadata, synchronize = _load_model(config.model_name, config.backend, config.model_seed)
     from .minitorch_engine import MiniTorchEngine
-    prompts = None
     if config.prompt_file is not None:
+        if prompts is not None:
+            raise ValueError("prompts cannot be supplied both directly and by prompt_file")
         prompts = json.loads(Path(config.prompt_file).read_text(encoding="utf-8"))
         if not isinstance(prompts, dict) or any(not isinstance(v, list) for v in prompts.values()):
             raise ValueError("prompt file must map request IDs to lists of token IDs")
