@@ -28,7 +28,8 @@ class SloAwareScheduler(SarathiScheduler):
        requests that can no longer make their deadline moved to the back;
     4. rejects waiting requests whose TTFT deadline is out of reach even if
        they started now with the whole budget. That is a lower bound on their
-       TTFT, so a rejected request could not have met its SLO.
+       TTFT when the fitted line is exact. On a real engine this is a model-based
+       rejection heuristic, not a proof that the request cannot meet its SLO.
 
     Ablation switches: pass ``FixedBudget(max_budget)`` as ``budget_policy`` to
     disable (2), ``order="fcfs"`` to disable (3), and ``reject=False`` to

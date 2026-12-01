@@ -7,6 +7,7 @@ and a GPU is visible. Run on a GPU node with:
     python -m unittest tests.test_ragged_attention -v
 """
 
+import os
 import unittest
 
 import numpy as np
@@ -19,7 +20,11 @@ from model import (GPT2, GPT2Config, CudaKVCache, KVCache, cuda_kernel_available
 from scheduler import FixedBudget, OrcaScheduler, SarathiScheduler, StaticScheduler
 from sim import run_simulation
 
-BACKEND = TensorBackend(FastOps)
+if os.environ.get("MINITORCH_TEST_BACKEND", "cpu") == "cuda":
+    from minitorch.cuda_kernel_ops import CudaKernelOps
+    BACKEND = TensorBackend(CudaKernelOps)
+else:
+    BACKEND = TensorBackend(FastOps)
 SCHEDULERS = (lambda: StaticScheduler(2), lambda: OrcaScheduler(2),
               lambda: SarathiScheduler(2, FixedBudget(3)))
 PROMPTS = {"a": [1, 2, 3, 4, 5, 6, 7], "b": [8, 9], "c": [10, 11, 12, 13, 14], "d": [15, 16, 17]}

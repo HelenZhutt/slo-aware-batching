@@ -1,0 +1,2 @@
+request_id,status,arrival_time,first_token_time,finish_time,output_tokens,ttft,mean_tpot,e2e_latency,ttft_slo,tpot_slo,meets_ttft_slo,meets_tpot_slo,meets_slo,p99_tpot,meets_p99_tpot_slo,meets_slo_p99_tpot
+request-000000,completed,1.8094641820812414,2.564213615999961,288.3961350699999,456,0.7547494339187195,0.6282020251736262,286.5866708879187,999.0,999.0,True,True,True,0.6377576951802711,True,True

@@ -1,0 +1,42 @@
+[
+  {
+    "id": "request-000000",
+    "arrival_time": 236.60080072596617,
+    "prompt_len": 50,
+    "output_len": 456,
+    "ttft_slo": 3.969177009838833,
+    "tpot_slo": 3.200090042040174
+  },
+  {
+    "id": "request-000001",
+    "arrival_time": 398.12175613693046,
+    "prompt_len": 10,
+    "output_len": 100,
+    "ttft_slo": 3.969177009838833,
+    "tpot_slo": 3.200090042040174
+  },
+  {
+    "id": "request-000002",
+    "arrival_time": 597.4850927623854,
+    "prompt_len": 7,
+    "output_len": 316,
+    "ttft_slo": 3.969177009838833,
+    "tpot_slo": 3.200090042040174
+  },
+  {
+    "id": "request-000003",
+    "arrival_time": 634.6733975153709,
+    "prompt_len": 6,
+    "output_len": 331,
+    "ttft_slo": 3.969177009838833,
+    "tpot_slo": 3.200090042040174
+  },
+  {
+    "id": "request-000004",
+    "arrival_time": 637.2150308256113,
+    "prompt_len": 9,
+    "output_len": 110,
+    "ttft_slo": 3.969177009838833,
+    "tpot_slo": 3.200090042040174
+  }
+]

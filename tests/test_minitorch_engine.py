@@ -231,6 +231,26 @@ class MiniTorchEngineTests(unittest.TestCase):
             path.write_text(json.dumps(saved))
             self.assertNotIn("stale_marker", run_one(config, directory, resume=True))
 
+    def test_sharegpt_benchmark_archives_dataset_prompt_ids(self):
+        dataset = [{
+            "conversations": [
+                {"from": "human", "value": "hello world"},
+                {"from": "gpt", "value": "short answer"},
+            ]
+        }]
+        with TemporaryDirectory() as directory:
+            dataset_path = Path(directory) / "sharegpt.json"
+            dataset_path.write_text(json.dumps(dataset), encoding="utf-8")
+            config = BenchmarkConfig(
+                "orca", 1000, 0, 2, source="sharegpt", dataset=str(dataset_path),
+                max_slots=2, max_total_tokens=32,
+            )
+            run_one(config, directory)
+            run_dir = Path(directory) / "runs" / config.run_id
+            trace = json.loads((run_dir / "trace.json").read_text())
+            prompts = json.loads((run_dir / "prompts.json").read_text())
+        self.assertTrue(all(row["prompt_len"] == len(prompts[row["id"]]) for row in trace))
+
 
 if __name__ == "__main__":
     unittest.main()

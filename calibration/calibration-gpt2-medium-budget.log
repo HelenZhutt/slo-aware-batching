@@ -1,0 +1,7 @@
+[1/5] sarathi rate=0.00764775 seed=99 budget=16
+Loading weights:   0%|          | 0/292 [00:00<?, ?it/s]Loading weights: 100%|██████████| 292/292 [00:00<00:00, 4616.70it/s]
+[2/5] sarathi rate=0.00764775 seed=99 budget=32
+[3/5] sarathi rate=0.00764775 seed=99 budget=64
+[4/5] sarathi rate=0.00764775 seed=99 budget=128
+[5/5] sarathi rate=0.00764775 seed=99 budget=256
+Wrote 5 runs to calibration/gpt2-medium/budget

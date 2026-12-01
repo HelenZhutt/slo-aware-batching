@@ -268,7 +268,10 @@ class BenchmarkIntegrationTests(unittest.TestCase):
                 self.assertIn("goodput_p99_tpot", summary)
                 self.assertLessEqual(summary["slo_attainment_rate_p99_tpot"], summary["slo_attainment_rate"])
             rows = load_summary(Path(directory) / "summary.csv")
-            self.assertEqual(["SLO-aware", "SLO-aware", "Sarathi (B=64)"], [row.series for row in rows])
+            self.assertEqual(
+                ["SLO-aware", "SLO-aware (fixed budget, FCFS, no rejection)", "Sarathi (B=64)"],
+                [row.series for row in rows],
+            )
         for bad in (dict(token_budget=64), dict(slo_max_budget=2), dict(slo_order="lifo"),
                     dict(slo_tpot_target="p50")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):

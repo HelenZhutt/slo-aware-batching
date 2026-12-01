@@ -283,15 +283,25 @@ Integration status and remaining gates:
 
 - Real-engine selection is available with `--engine minitorch --model ...` in
   both drivers; mock mode remains available for tests.
-- The adapter implements `register()`/`execute()` and currently groups unequal
-  input lengths into separate forwards. CPU tiny-model integration is tested;
-  the optimized mixed-batch kernel and GPU correctness/performance remain pending.
+- The adapter implements `register()`/`execute()` with one ragged forward per
+  plan by default; grouped execution remains an explicit comparison mode.
+  Device KV and chunked-prefill attention are implemented. GPU/pretrained
+  correctness and step-time profiling passed on real NVIDIA hardware; target-
+  GPU calibration and comparative serving performance remain separate gates.
+  Evidence and the reproducible workflow are in
+  [gpu_validation.md](gpu_validation.md).
 - Use `--prompts` for actual prompt IDs; omitted prompts use explicitly labeled
   synthetic length replay. Real timing defaults to wall clock, including
   scheduling/host work, after loading and warmup.
-- Add `adaptive` to benchmark scheduler choices and plotting labels.
+- The SLO-aware scheduler is available as `slo` in benchmark and plotting.
 - Validate synchronized timing on the actual CUDA backend.
 - Run correctness gates before calibration.
 - Run calibration and freeze SLO/rate/budget values in a committed config.
 - Run the full matrix without changing policy parameters between systems.
 - Archive configs, traces, events, per-request CSVs, summaries, and figures.
+
+`calibrate.py` freezes seed-99 calibration choices, and `experiment_suite.py`
+materializes the main, bursty, budget, SLO-tightness, and adaptive-ablation
+matrices for one model at a time. ShareGPT runs automatically archive the exact
+GPT-2 prompt token IDs used by the real engine rather than replaying only their
+lengths.

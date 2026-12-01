@@ -1,0 +1,10 @@
+[
+  {
+    "id": "request-000000",
+    "arrival_time": 1.8094641820812414,
+    "prompt_len": 50,
+    "output_len": 456,
+    "ttft_slo": 999.0,
+    "tpot_slo": 999.0
+  }
+]
